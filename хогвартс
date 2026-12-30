@@ -1,0 +1,1000 @@
+import 'dart:convert';
+import 'dart:math';
+import 'package:flutter/material.dart';
+
+void main() => runApp(const OwlPostApp());
+
+const String kSnapeBase64 = 'YOUR_BASE64_HERE';
+
+class HogwartsTheme {
+  static const Color slytherinGreen = Color(0xFF1A472A);
+  static const Color silver         = Color(0xFFC0C0C0);
+  static const Color parchment      = Color(0xFFF4E4BC);
+  static const Color gold           = Color(0xFFD4AF37);
+  static const Color bg             = Color(0xFF14181A);
+  static const Color surface        = Color(0xFF1E2426);
+  static const Color bubbleMe       = Color(0xFF1A472A);
+  static const Color bubbleOther    = Color(0xFF2A3236);
+  static const Color textLight      = Color(0xFFE8E8E8);
+  static const Color textMuted      = Color(0xFF8A9A8F);
+
+  static ThemeData dark() => ThemeData(
+        useMaterial3: true,
+        brightness: Brightness.dark,
+        scaffoldBackgroundColor: bg,
+        colorScheme: ColorScheme.fromSeed(
+          seedColor: slytherinGreen,
+          brightness: Brightness.dark,
+        ),
+        appBarTheme: const AppBarTheme(
+          backgroundColor: surface,
+          foregroundColor: parchment,
+          elevation: 0,
+          centerTitle: false,
+        ),
+      );
+}
+
+class Message {
+  final String text;
+  final bool isMe;
+  final DateTime time;
+  Message(this.text, this.isMe, this.time);
+}
+
+class Chat {
+  final String id;
+  final String name;
+  final String lastMessage;
+  final DateTime time;
+  final int unread;
+  final Color avatarColor;
+  final bool isSnape;
+  final List<Message> messages;
+
+  Chat({
+    required this.id,
+    required this.name,
+    required this.lastMessage,
+    required this.time,
+    this.unread = 0,
+    required this.avatarColor,
+    this.isSnape = false,
+    required this.messages,
+  });
+}
+
+class UserProfile {
+  String name;
+  String house;
+  String blood;
+  String year;
+
+  UserProfile({
+    this.name = 'Драко Малфой',
+    this.house = 'Слизерин',
+    this.blood = 'чистокровный',
+    this.year = '6 курс',
+  });
+
+  String get signature => '$name, $house, $blood, $year';
+}
+
+class Memory {
+  final List<String> topics = [];
+  final List<String> recent = [];
+  int trust = 0;
+  int romance = 0;
+  bool romanceUnlocked = false;
+
+  void addMessage(String text) {
+    recent.add(text);
+    if (recent.length > 12) recent.removeAt(0);
+  }
+
+  void rememberTopic(String t) {
+    if (t.isNotEmpty && !topics.contains(t)) topics.add(t);
+  }
+}
+
+class AppState extends ChangeNotifier {
+  UserProfile profile = UserProfile();
+  final Memory memory = Memory();
+  int profileChanges = 0;
+  String? lastProfileBeforeChange;
+
+  void updateProfile(UserProfile p) {
+    lastProfileBeforeChange =
+        '${profile.name}, ${profile.house}, ${profile.blood}, ${profile.year}';
+    profile = p;
+    profileChanges++;
+    notifyListeners();
+  }
+}
+
+final appState = AppState();
+
+final List<Chat> mockChats = [
+  Chat(
+    id: 'snape',
+    name: 'Северус Снейп',
+    lastMessage: 'Мистер Малфой. Я слушаю.',
+    time: DateTime.now().subtract(const Duration(minutes: 2)),
+    unread: 1,
+    avatarColor: const Color(0xFF1A472A),
+    isSnape: true,
+    messages: [
+      Message('Профессор, отец снова пишет о моих оценках.', true,
+          DateTime.now().subtract(const Duration(minutes: 15))),
+      Message('Ваш отец многого ожидает. Фамилия — это ответственность, а не привилегия.',
+          false, DateTime.now().subtract(const Duration(minutes: 14))),
+      Message('Я не хочу его разочаровывать.', true,
+          DateTime.now().subtract(const Duration(minutes: 12))),
+      Message('Малфои не сдаются. Но и не обязаны справляться в одиночку.', false,
+          DateTime.now().subtract(const Duration(minutes: 10))),
+      Message('Мистер Малфой. Я слушаю.', false,
+          DateTime.now().subtract(const Duration(minutes: 2))),
+    ],
+  ),
+  Chat(
+    id: 'pansy',
+    name: 'Пэнси Паркинсон',
+    lastMessage: 'Ты где? Мы в гостиной.',
+    time: DateTime.now().subtract(const Duration(hours: 1)),
+    avatarColor: const Color(0xFF4B0082),
+    messages: [
+      Message('Ты где? Мы в гостиной.', false,
+          DateTime.now().subtract(const Duration(hours: 1))),
+    ],
+  ),
+  Chat(
+    id: 'blaise',
+    name: 'Блейз Забини',
+    lastMessage: 'Снейп сегодня в ударе.',
+    time: DateTime.now().subtract(const Duration(hours: 3)),
+    unread: 2,
+    avatarColor: const Color(0xFF2F4F4F),
+    messages: [
+      Message('Снейп сегодня в ударе.', false,
+          DateTime.now().subtract(const Duration(hours: 3))),
+    ],
+  ),
+  Chat(
+    id: 'father',
+    name: 'Люциус Малфой',
+    lastMessage: 'Надеюсь, ты помнишь о репутации семьи.',
+    time: DateTime.now().subtract(const Duration(days: 1)),
+    avatarColor: const Color(0xFF8B0000),
+    messages: [
+      Message('Надеюсь, ты помнишь о репутации семьи.', false,
+          DateTime.now().subtract(const Duration(days: 1))),
+    ],
+  ),
+];
+
+class SnapeBot {
+  static final _rnd = Random();
+  static String _pick(List<String> l) => l[_rnd.nextInt(l.length)];
+  static String _compose(List<String> parts) =>
+      parts.where((e) => e.trim().isNotEmpty).join(' ');
+
+  static String _address(UserProfile p, Memory m) {
+    if (m.romanceUnlocked && m.romance >= 70) return _pick(['Драко', 'Драко...', 'Мой Драко']);
+    if (m.romanceUnlocked && m.romance >= 40) return _pick(['Драко', 'Мистер Малфой']);
+    if (m.trust >= 60) return _pick(['Драко', 'Мистер Малфой']);
+    switch (p.house) {
+      case 'Слизерин': return _pick(['Мистер Малфой', 'Драко']);
+      case 'Гриффиндор': return _pick(['Мистер Поттер', 'Гриффиндорец']);
+      case 'Когтевран': return _pick(['Когтевранец', 'Умник из Когтеврана']);
+      default: return _pick(['Пуффендуец', 'Студент']);
+    }
+  }
+
+  static String _core(String topic, UserProfile p, Memory m) {
+    final remembered = m.topics.contains(topic);
+    final prefix = remembered
+        ? _pick(['Как вы уже говорили, ', 'Помню, вы упоминали: ', 'Снова об этом. '])
+        : '';
+    switch (topic) {
+      case 'potter':
+        return prefix + _compose([
+          'Поттер — не ваша проблема.',
+          p.house == 'Слизерин' ? 'Слизеринцы не завидуют чужой славе.' : 'Не думайте о нём.',
+        ]);
+      case 'father':
+        return prefix + _compose([
+          'Ваш отец многого ожидает.',
+          p.blood == 'чистокровный'
+              ? 'Фамилия — ответственность, а не привилегия.'
+              : 'Происхождение не определяет ценность.',
+          m.romance >= 40 ? 'Но вы не обязаны соответствовать его ожиданиям.' : '',
+        ]);
+      case 'grades':
+        return prefix + _compose([
+          'Оценка — отражение подготовки.',
+          _pick(['Вы готовились?', 'Исправьте. Я проверю лично.']),
+        ]);
+      case 'potions':
+        return prefix + _compose([
+          'Зельеварение не терпит спешки.',
+          _pick(['Проверьте ингредиенты дважды.', 'Один неверный шаг — и всё бесполезно.']),
+        ]);
+      case 'quidditch':
+        return prefix + _compose([
+          'Квиддич — игра, а не смысл жизни.',
+          'Смотрите на снитч, а не на Поттера.',
+        ]);
+      case 'dark':
+        return prefix + _compose([
+          'Не произносите это имя без нужды.',
+          'Страх — разумная реакция. Паника — нет.',
+          m.romance >= 30 ? 'Я рядом. Насколько смогу.' : '',
+        ]);
+      case 'dumbledore':
+        return prefix + _compose([
+          'Директор видит больше, чем говорит.',
+          'Хогвартс никогда не был безопасным местом.',
+        ]);
+      case 'friends':
+        return prefix + _compose(['Ваш круг — ваша сила.', 'Не подводите своих.']);
+      case 'apology':
+        return prefix + _compose(['Извинения приняты.', 'Второй шаг — исправление.']);
+      case 'thanks':
+        return prefix + _compose(['Не стоит.', 'Я делаю то, что должен.']);
+      case 'sad':
+        return prefix + _compose([
+          'Слабость — не порок.',
+          'Порок — прятать её от себя.',
+          m.trust >= 40 ? 'Вы можете говорить со мной.' : '',
+        ]);
+      case 'lily':
+        return prefix + _compose([
+          'Не произносите это имя.',
+          '...Но раз вы спросили — она была тем светом, которого я не заслужил.',
+          m.romance >= 50 ? 'А вы — тем, кто напоминает мне, что тьма не абсолютна.' : '',
+        ]);
+      case 'loneliness':
+        return prefix + _compose([
+          'Одиночество — выбор, а не приговор.',
+          m.romance >= 30 ? 'Но и его можно разделить.' : 'Научитесь быть с собой.',
+        ]);
+    }
+    return '';
+  }
+
+  static String _romanceCheck(UserProfile p, Memory m, String text) {
+    final t = text.toLowerCase();
+    if (!m.romanceUnlocked) {
+      final soft = RegExp(r'\b(доверя|важн|страшн|одинок|уязвим|люб|чувств|сердц|близк)\b').hasMatch(t);
+      final isDraco = p.name.toLowerCase().contains('драко') && p.house == 'Слизерин';
+      if (m.trust >= 40 && soft && isDraco) {
+        m.romanceUnlocked = true;
+        m.romance = 10;
+        return 'Драко... Я не привык к таким словам. Но я услышал.';
+      }
+    }
+    if (!m.romanceUnlocked) return '';
+
+    final sweet = RegExp(r'\b(люб|дорог|важн|рядом|хочу|сердц|нежн|близк|ты мне)\b').hasMatch(t);
+    final cold = RegExp(r'\b(отстань|дурак|ненавиж|туп|уйди|достал)\b').hasMatch(t);
+
+    if (sweet) {
+      m.romance = (m.romance + 12).clamp(0, 100);
+      if (m.romance >= 70) {
+        return _pick([
+          'Я не умею говорить о чувствах. Но рядом с вами... я перестаю бояться тишины.',
+          'Драко, вы — единственный, кому я позволяю видеть меня настоящим.',
+          'Если это слабость — пусть. Я выбираю её.',
+        ]);
+      }
+      if (m.romance >= 40) {
+        return _pick([
+          'Вы всё ближе, чем я готов признать.',
+          'Не заставляйте меня жалеть об этом. Пока что.',
+          'Я запомню эти слова. Все.',
+        ]);
+      }
+      return _pick([
+        'Осторожнее с такими словами.',
+        'Я не привык к нежности. Но... не отталкивайтесь.',
+      ]);
+    }
+
+    if (cold) {
+      m.romance = (m.romance - 15).clamp(0, 100);
+      m.trust = (m.trust - 5).clamp(0, 100);
+      if (m.romance < 10) m.romanceUnlocked = false;
+      return _pick(['Я понял. Уйдите.', 'Хорошо. Я не буду навязываться.']);
+    }
+    return '';
+  }
+
+  static String reply(String text, UserProfile profile,
+      {String? profileBefore, required Memory memory}) {
+    final t = text.toLowerCase().trim();
+    if (t.isEmpty) return 'Молчание — редкость. Что случилось?';
+
+    memory.addMessage(text);
+    final topic = _detectTopic(t);
+    if (topic.isNotEmpty) memory.rememberTopic(topic);
+
+    final parts = <String>[];
+    if (profileBefore != null && profileBefore != profile.signature) {
+      parts.add(_profileNotice(profile, profileBefore));
+    }
+
+    final romantic = _romanceCheck(profile, memory, text);
+    if (romantic.isNotEmpty) {
+      parts.add(romantic);
+      return parts.join(' ');
+    }
+
+    final isRude = RegExp(r'\b(дурак|идиот|ненавиж|туп|глуп|достал)\b').hasMatch(t);
+    if (isRude) {
+      memory.trust = (memory.trust - 8).clamp(0, 100);
+    } else {
+      memory.trust = (memory.trust + 3).clamp(0, 100);
+    }
+
+    parts.add('${_address(profile, memory)}, ${_pick(['я слушаю.', 'говорите.', 'продолжайте.'])}');
+
+    if (topic.isNotEmpty) {
+      parts.add(_core(topic, profile, memory));
+    } else if (isRude) {
+      parts.add(_pick(['Осторожнее.', 'Я могу и очки забрать.', 'Ещё раз — и мы поговорим иначе.']));
+    } else {
+      parts.add(_pick(['Я услышал вас.', 'Подумайте над этим.', 'Интересно. Продолжайте.']));
+    }
+
+    if (memory.recent.length > 2 && _rnd.nextDouble() < 0.35) {
+      final past = memory.recent[memory.recent.length - 2];
+      parts.add('Вы ранее говорили: «${_short(past)}». Я помню.');
+    }
+
+    if (_rnd.nextDouble() < 0.45) {
+      parts.add(_pick(['Это всё?', 'Свободны.', 'Подумайте над этим.']));
+    }
+
+    return parts.where((s) => s.trim().isNotEmpty).join(' ');
+  }
+
+  static String _short(String s) => s.length > 40 ? '${s.substring(0, 40)}…' : s;
+
+  static String _profileNotice(UserProfile p, String before) {
+    final wasSlytherin = before.contains('Слизерин');
+    final nowSlytherin = p.house == 'Слизерин';
+    if (wasSlytherin && !nowSlytherin) {
+      return 'Вы сменили факультет на ${p.house}? Смелое, хотя и сомнительное решение.';
+    }
+    if (!wasSlytherin && nowSlytherin) {
+      return 'Слизерин? Неожиданно. Посмотрим, надолго ли.';
+    }
+    return 'Я заметил, вы изменили профиль: ${p.name}, ${p.house}. Это на вас похоже.';
+  }
+
+  static String _detectTopic(String t) {
+    final map = {
+      'potter': ['поттер', 'гарри', 'уизли', 'гриффиндор'],
+      'father': ['отец', 'папа', 'люциус', 'мать', 'мама', 'нарцисса', 'семья', 'мэнор'],
+      'grades': ['оценк', 'экзамен', 'журнал', 'учеб', 'урок', 'домашк', 'провал', 'ошиб'],
+      'potions': ['зель', 'котел', 'ингредиент', 'вар', 'настой', 'противояд'],
+      'quidditch': ['квиддич', 'метла', 'снитч', 'ловиц', 'матч'],
+      'dark': ['волдеморт', 'лорд', 'тёмный', 'метка', 'опасн', 'страшно', 'боюсь'],
+      'dumbledore': ['дамблдор', 'директор', 'хогвартс', 'школ', 'правил'],
+      'friends': ['пэнси', 'блейз', 'слизерин', 'друз', 'команд', 'факультет'],
+      'apology': ['извин', 'прости', 'виноват', 'ошибся', 'жалею'],
+      'thanks': ['спасибо', 'благодар', 'признател'],
+      'sad': ['груст', 'плохо', 'тяжело', 'устал', 'сомнева', 'одинок', 'запутал'],
+      'lily': ['лили', 'lily'],
+      'loneliness': ['один', 'одинок', 'пусто', 'никого'],
+    };
+    for (final e in map.entries) {
+      if (e.value.any((k) => t.contains(k))) return e.key;
+    }
+    return '';
+  }
+}
+
+class OwlIcon extends StatelessWidget {
+  final double size;
+  const OwlIcon({super.key, this.size = 140});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        color: HogwartsTheme.slytherinGreen,
+        borderRadius: BorderRadius.circular(size * 0.22),
+      ),
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          Container(
+            width: size * 0.72,
+            height: size * 0.72,
+            decoration: BoxDecoration(
+              color: const Color(0xFF0D2818),
+              shape: BoxShape.circle,
+              border: Border.all(color: HogwartsTheme.silver, width: size * 0.025),
+            ),
+          ),
+          Icon(Icons.mail_outline, color: HogwartsTheme.parchment, size: size * 0.42),
+          Positioned(
+            bottom: size * 0.13,
+            child: Icon(Icons.auto_awesome, color: HogwartsTheme.gold, size: size * 0.16),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class OwlPostApp extends StatelessWidget {
+  const OwlPostApp({super.key});
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      title: 'OwlPost',
+      debugShowCheckedModeBanner: false,
+      theme: HogwartsTheme.dark(),
+      home: const SplashScreen(),
+    );
+  }
+}
+
+class SplashScreen extends StatefulWidget {
+  const SplashScreen({super.key});
+  @override
+  State<SplashScreen> createState() => _SplashScreenState();
+}
+
+class _SplashScreenState extends State<SplashScreen> {
+  @override
+  void initState() {
+    super.initState();
+    Future.delayed(const Duration(milliseconds: 1400), () {
+      if (!mounted) return;
+      Navigator.pushReplacement(
+        context,
+        MaterialPageRoute(builder: (_) => const HomeScreen()),
+      );
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: HogwartsTheme.bg,
+      body: Center(
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: const [
+            OwlIcon(size: 140),
+            SizedBox(height: 20),
+            Text('OwlPost',
+                style: TextStyle(fontSize: 32, fontWeight: FontWeight.bold,
+                    color: HogwartsTheme.parchment)),
+            SizedBox(height: 8),
+            Text('Совиная почта Хогвартса',
+                style: TextStyle(color: HogwartsTheme.textMuted)),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class Avatar extends StatelessWidget {
+  final Color color;
+  final String name;
+  final double radius;
+  final bool isSnape;
+  const Avatar({super.key, required this.color, required this.name,
+      this.radius = 26, this.isSnape = false});
+
+  @override
+  Widget build(BuildContext context) {
+    if (isSnape) {
+      if (kSnapeBase64 != 'YOUR_BASE64_HERE' && kSnapeBase64.isNotEmpty) {
+        final bytes = base64Decode(kSnapeBase64);
+        return CircleAvatar(
+          radius: radius,
+          backgroundColor: const Color(0xFF0D0D0D),
+          backgroundImage: MemoryImage(bytes),
+        );
+      }
+      return CircleAvatar(
+        radius: radius,
+        backgroundColor: const Color(0xFF0D0D0D),
+        child: Icon(Icons.dark_mode, color: HogwartsTheme.silver, size: radius),
+      );
+    }
+    return CircleAvatar(
+      radius: radius,
+      backgroundColor: color,
+      child: Text(name.isNotEmpty ? name[0] : '?',
+          style: TextStyle(color: HogwartsTheme.parchment,
+              fontWeight: FontWeight.bold, fontSize: radius * 0.8)),
+    );
+  }
+}
+
+class HomeScreen extends StatefulWidget {
+  const HomeScreen({super.key});
+  @override
+  State<HomeScreen> createState() => _HomeScreenState();
+}
+
+class _HomeScreenState extends State<HomeScreen> {
+  int _tab = 0;
+
+  String _fmt(DateTime t) {
+    final now = DateTime.now();
+    if (t.day == now.day) {
+      return '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
+    }
+    return '${t.day}.${t.month}';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final pages = [_buildChats(), const SettingsScreen()];
+    return Scaffold(
+      body: SafeArea(child: pages[_tab]),
+      bottomNavigationBar: NavigationBar(
+        backgroundColor: HogwartsTheme.surface,
+        indicatorColor: HogwartsTheme.slytherinGreen,
+        selectedIndex: _tab,
+        onDestinationSelected: (i) => setState(() => _tab = i),
+        destinations: const [
+          NavigationDestination(
+              icon: Icon(Icons.chat_bubble_outline, color: HogwartsTheme.silver),
+              selectedIcon: Icon(Icons.chat_bubble, color: HogwartsTheme.parchment),
+              label: 'Чаты'),
+          NavigationDestination(
+              icon: Icon(Icons.settings_outlined, color: HogwartsTheme.silver),
+              selectedIcon: Icon(Icons.settings, color: HogwartsTheme.parchment),
+              label: 'Настройки'),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildChats() {
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 16, 20, 8),
+          child: Row(
+            children: [
+              const Text('OwlPost',
+                  style: TextStyle(fontSize: 28, fontWeight: FontWeight.bold,
+                      color: HogwartsTheme.parchment)),
+              const Spacer(),
+              IconButton(icon: const Icon(Icons.search, color: HogwartsTheme.silver), onPressed: () {}),
+            ],
+          ),
+        ),
+        Expanded(
+          child: ListView.separated(
+            itemCount: mockChats.length,
+            separatorBuilder: (_, __) =>
+                const Divider(height: 1, indent: 76, color: Color(0xFF2A3236)),
+            itemBuilder: (_, i) {
+              final c = mockChats[i];
+              return ListTile(
+                leading: Avatar(
+                    color: c.avatarColor, name: c.name, isSnape: c.isSnape),
+                title: Text(c.name,
+                    style: const TextStyle(
+                        fontWeight: FontWeight.w600, color: HogwartsTheme.textLight)),
+                subtitle: Text(c.lastMessage,
+                    maxLines: 1, overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(color: HogwartsTheme.textMuted)),
+                trailing: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Text(_fmt(c.time),
+                        style: const TextStyle(fontSize: 12, color: HogwartsTheme.textMuted)),
+                    const SizedBox(height: 4),
+                    if (c.unread > 0)
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: HogwartsTheme.gold,
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Text('${c.unread}',
+                            style: const TextStyle(
+                                color: Color(0xFF2B2B2B), fontSize: 11, fontWeight: FontWeight.bold)),
+                      ),
+                  ],
+                ),
+                onTap: () => Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => ChatScreen(chat: c)),
+                ),
+              );
+            },
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class ChatScreen extends StatefulWidget {
+  final Chat chat;
+  const ChatScreen({super.key, required this.chat});
+  @override
+  State<ChatScreen> createState() => _ChatScreenState();
+}
+
+class _ChatScreenState extends State<ChatScreen> {
+  final _controller = TextEditingController();
+  late List<Message> _messages;
+  bool _typing = false;
+  late String _profileBeforeSnapshot;
+
+  @override
+  void initState() {
+    super.initState();
+    _messages = List.of(widget.chat.messages);
+    _profileBeforeSnapshot = appState.profile.signature;
+    appState.addListener(_onProfileChanged);
+  }
+
+  void _onProfileChanged() {}
+
+  @override
+  void dispose() {
+    appState.removeListener(_onProfileChanged);
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _send() {
+    final text = _controller.text.trim();
+    if (text.isEmpty) return;
+    setState(() {
+      _messages.add(Message(text, true, DateTime.now()));
+      _controller.clear();
+    });
+
+    if (widget.chat.isSnape) {
+      setState(() => _typing = true);
+      Future.delayed(const Duration(milliseconds: 900), () {
+        if (!mounted) return;
+        final before = _profileBeforeSnapshot;
+        final answer = SnapeBot.reply(
+          text,
+          appState.profile,
+          profileBefore: before == appState.profile.signature ? null : before,
+          memory: appState.memory,
+        );
+        _profileBeforeSnapshot = appState.profile.signature;
+        setState(() {
+          _typing = false;
+          _messages.add(Message(answer, false, DateTime.now()));
+        });
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: Row(
+          children: [
+            Avatar(
+                color: widget.chat.avatarColor,
+                name: widget.chat.name,
+                radius: 20,
+                isSnape: widget.chat.isSnape),
+            const SizedBox(width: 12),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(widget.chat.name, style: const TextStyle(fontSize: 16)),
+                Text(
+                  _typing ? 'печатает...' : (widget.chat.isSnape ? 'декан Слизерина' : 'в сети'),
+                  style: const TextStyle(fontSize: 12, color: HogwartsTheme.textMuted),
+                ),
+              ],
+            ),
+          ],
+        ),
+        actions: [
+          IconButton(icon: const Icon(Icons.call_outlined), onPressed: () {}),
+          IconButton(icon: const Icon(Icons.more_vert), onPressed: () {}),
+        ],
+      ),
+      body: Column(
+        children: [
+          Expanded(
+            child: ListView.builder(
+              padding: const EdgeInsets.all(16),
+              itemCount: _messages.length,
+              itemBuilder: (_, i) => _Bubble(message: _messages[i]),
+            ),
+          ),
+          _Composer(controller: _controller, onSend: _send),
+        ],
+      ),
+    );
+  }
+}
+
+class _Bubble extends StatelessWidget {
+  final Message message;
+  const _Bubble({required this.message});
+
+  @override
+  Widget build(BuildContext context) {
+    final isMe = message.isMe;
+    final time =
+        '${message.time.hour.toString().padLeft(2, '0')}:${message.time.minute.toString().padLeft(2, '0')}';
+    return Align(
+      alignment: isMe ? Alignment.centerRight : Alignment.centerLeft,
+      child: Container(
+        margin: const EdgeInsets.symmetric(vertical: 4),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+        constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width * 0.72),
+        decoration: BoxDecoration(
+          color: isMe ? HogwartsTheme.bubbleMe : HogwartsTheme.bubbleOther,
+          border: Border.all(
+              color: isMe
+                  ? HogwartsTheme.silver.withOpacity(0.3)
+                  : HogwartsTheme.silver.withOpacity(0.15)),
+          borderRadius: BorderRadius.only(
+            topLeft: const Radius.circular(18),
+            topRight: const Radius.circular(18),
+            bottomLeft: Radius.circular(isMe ? 18 : 4),
+            bottomRight: Radius.circular(isMe ? 4 : 18),
+          ),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: [
+            Text(message.text,
+                style: TextStyle(
+                    color: isMe ? HogwartsTheme.parchment : HogwartsTheme.textLight,
+                    fontSize: 15)),
+            const SizedBox(height: 4),
+            Text(time,
+                style: TextStyle(
+                    fontSize: 11,
+                    color: isMe ? HogwartsTheme.silver : HogwartsTheme.textMuted)),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _Composer extends StatelessWidget {
+  final TextEditingController controller;
+  final VoidCallback onSend;
+  const _Composer({required this.controller, required this.onSend});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
+      decoration: const BoxDecoration(
+        color: HogwartsTheme.surface,
+        border: Border(top: BorderSide(color: Color(0xFF2A3236))),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: TextField(
+              controller: controller,
+              style: const TextStyle(color: HogwartsTheme.textLight),
+              decoration: InputDecoration(
+                hintText: 'Написать сове...',
+                hintStyle: const TextStyle(color: HogwartsTheme.textMuted),
+                filled: true,
+                fillColor: HogwartsTheme.bg,
+                contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(24),
+                  borderSide: BorderSide.none,
+                ),
+              ),
+              onSubmitted: (_) => onSend(),
+            ),
+          ),
+          const SizedBox(width: 8),
+          CircleAvatar(
+            backgroundColor: HogwartsTheme.slytherinGreen,
+            child: IconButton(
+              icon: const Icon(Icons.send, color: HogwartsTheme.parchment, size: 20),
+              onPressed: onSend,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class SettingsScreen extends StatelessWidget {
+  const SettingsScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: appState,
+      builder: (_, __) {
+        final p = appState.profile;
+        return ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            const Padding(
+              padding: EdgeInsets.fromLTRB(4, 16, 4, 8),
+              child: Text('OwlPost',
+                  style: TextStyle(fontSize: 28, fontWeight: FontWeight.bold,
+                      color: HogwartsTheme.parchment)),
+            ),
+            ListTile(
+              leading: CircleAvatar(
+                backgroundColor: HogwartsTheme.slytherinGreen,
+                child: Text(p.name.isNotEmpty ? p.name[0] : '?',
+                    style: const TextStyle(
+                        color: HogwartsTheme.parchment, fontWeight: FontWeight.bold)),
+              ),
+              title: Text(p.name, style: const TextStyle(color: HogwartsTheme.textLight)),
+              subtitle: Text('${p.house} • ${p.blood} • ${p.year}',
+                  style: const TextStyle(color: HogwartsTheme.textMuted)),
+            ),
+            const Divider(color: Color(0xFF2A3236)),
+            ListTile(
+              leading: const Icon(Icons.edit_outlined, color: HogwartsTheme.silver),
+              title: const Text('Изменить профиль',
+                  style: TextStyle(color: HogwartsTheme.textLight)),
+              trailing: const Icon(Icons.chevron_right, color: HogwartsTheme.textMuted),
+              onTap: () => Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => const EditProfileScreen()),
+              ),
+            ),
+            const ListTile(
+              leading: Icon(Icons.notifications_outlined, color: HogwartsTheme.silver),
+              title: Text('Совиные уведомления',
+                  style: TextStyle(color: HogwartsTheme.textLight)),
+            ),
+            const ListTile(
+              leading: Icon(Icons.lock_outline, color: HogwartsTheme.silver),
+              title: Text('Тайны и защита', style: TextStyle(color: HogwartsTheme.textLight)),
+            ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+class EditProfileScreen extends StatefulWidget {
+  const EditProfileScreen({super.key});
+  @override
+  State<EditProfileScreen> createState() => _EditProfileScreenState();
+}
+
+class _EditProfileScreenState extends State<EditProfileScreen> {
+  late TextEditingController _name;
+  late String _house;
+  late String _blood;
+  late String _year;
+
+  final _houses = ['Слизерин', 'Гриффиндор', 'Когтевран', 'Пуффендуй'];
+  final _bloods = ['чистокровный', 'полукровка', 'магглорождённый'];
+  final _years = ['1 курс', '2 курс', '3 курс', '4 курс', '5 курс', '6 курс', '7 курс'];
+
+  @override
+  void initState() {
+    super.initState();
+    final p = appState.profile;
+    _name = TextEditingController(text: p.name);
+    _house = p.house;
+    _blood = p.blood;
+    _year = p.year;
+  }
+
+  @override
+  void dispose() {
+    _name.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('Профиль')),
+      body: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          const Text('Имя', style: TextStyle(color: HogwartsTheme.silver)),
+          const SizedBox(height: 8),
+          TextField(
+            controller: _name,
+            style: const TextStyle(color: HogwartsTheme.textLight),
+            decoration: InputDecoration(
+              filled: true,
+              fillColor: HogwartsTheme.surface,
+              border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12), borderSide: BorderSide.none),
+            ),
+          ),
+          const SizedBox(height: 16),
+          const Text('Факультет', style: TextStyle(color: HogwartsTheme.silver)),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            children: _houses.map((h) => ChoiceChip(
+              label: Text(h, style: const TextStyle(color: HogwartsTheme.textLight)),
+              selected: _house == h,
+              selectedColor: HogwartsTheme.slytherinGreen,
+              backgroundColor: HogwartsTheme.surface,
+              onSelected: (_) => setState(() => _house = h),
+            )).toList(),
+          ),
+          const SizedBox(height: 16),
+          const Text('Кровь', style: TextStyle(color: HogwartsTheme.silver)),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            children: _bloods.map((b) => ChoiceChip(
+              label: Text(b, style: const TextStyle(color: HogwartsTheme.textLight)),
+              selected: _blood == b,
+              selectedColor: HogwartsTheme.slytherinGreen,
+              backgroundColor: HogwartsTheme.surface,
+              onSelected: (_) => setState(() => _blood = b),
+            )).toList(),
+          ),
+          const SizedBox(height: 16),
+          const Text('Курс', style: TextStyle(color: HogwartsTheme.silver)),
+          const SizedBox(height: 8),
+          DropdownButtonFormField<String>(
+            value: _year,
+            dropdownColor: HogwartsTheme.surface,
+            style: const TextStyle(color: HogwartsTheme.textLight),
+            decoration: InputDecoration(
+              filled: true,
+              fillColor: HogwartsTheme.surface,
+              border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12), borderSide: BorderSide.none),
+            ),
+            items: _years.map((y) => DropdownMenuItem(
+              value: y,
+              child: Text(y, style: const TextStyle(color: HogwartsTheme.textLight)),
+            )).toList(),
+            onChanged: (v) => setState(() => _year = v!),
+          ),
+          const SizedBox(height: 24),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: HogwartsTheme.slytherinGreen,
+              foregroundColor: HogwartsTheme.parchment,
+              padding: const EdgeInsets.symmetric(vertical: 14),
+            ),
+            onPressed: () {
+              appState.updateProfile(UserProfile(
+                name: _name.text.trim().isEmpty ? 'Безымянный' : _name.text.trim(),
+                house: _house,
+                blood: _blood,
+                year: _year,
+              ));
+              Navigator.pop(context);
+            },
+            child: const Text('Сохранить'),
+          ),
+        ],
+      ),
+    );
+  }
+}
